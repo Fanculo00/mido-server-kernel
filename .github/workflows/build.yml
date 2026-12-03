@@ -81,31 +81,20 @@ jobs:
           # 3. Fix per il limite CPU nei tracepoint Qualcomm
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix bug Qualcomm NOHZ_BALANCE_KICK nello scheduler
-          cat << 'EOF' >> kernel/sched/sched.h
-          #ifndef NOHZ_BALANCE_KICK
-          #define NOHZ_BALANCE_KICK 0
-          static inline unsigned long *nohz_flags(int cpu) {
-          static unsigned long _dummy_nohz_flags;
-          return &_dummy_nohz_flags;
-          }
-          #endif
-          EOF
-
-          # 5. Fix Python 3 per gcc-wrapper.py di Qualcomm
+          # 4. Fix Python 3 per gcc-wrapper.py di Qualcomm
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 6. Parametri di compilazione
+          # 5. Parametri di compilazione
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione e compila
+          # 6. Genera configurazione e compila
           make $MAKE_ARGS lineageos_mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out KCFLAGS="-Wno-error"
 
