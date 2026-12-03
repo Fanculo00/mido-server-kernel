@@ -70,24 +70,33 @@ jobs:
           cd kernel
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
 
-          # 1. Fix Python 3 per gcc-wrapper.py di Qualcomm
+          # 1. Symlink di sicurezza: forza as verso l'assembler ARM64 corretto
+          ln -sf $(which aarch64-linux-gnu-as) "$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-as"
+          ln -sf $(which aarch64-linux-gnu-as) "$GITHUB_WORKSPACE/clang/bin/as"
+
+          # 2. Rimuove eventuali vecchie forzature di '-no-integrated-as' da arch/arm64
+          sed -i 's/-no-integrated-as//g' arch/arm64/Makefile || true
+
+          # 3. Fix Python 3 per gcc-wrapper.py di Qualcomm
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 2. Definisce i parametri da passare direttamente a Make per forzare Clang
+          # 4. Parametri per Clang e Assembler integrato (LLVM_IAS=1)
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LLVM=1 \
+            LLVM_IAS=1"
 
-          # 3. Prepara la configurazione
+          # 5. Genera la configurazione
           make $MAKE_ARGS lineageos_mido_defconfig O=out
 
-          # 4. Compila forzando l'uso di Clang
-          make -j$(nproc --all) $MAKE_ARGS O=out KCFLAGS="-Wno-error"
+          # 6. Compila con assembler integrato e protezione dai warning (-fintegrated-as)
+          make -j$(nproc --all) $MAKE_ARGS O=out KCFLAGS="-Wno-error -fintegrated-as"
 
       - name: Impacchetta con AnyKernel3
         run: |
