@@ -11,16 +11,17 @@ jobs:
       - name: Installa dipendenze del compilatore
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libssl-dev bc bison flex libncurses5-dev zip curl git zstd libarchive-tools
+          sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libssl-dev bc bison flex libncurses5-dev zip curl git zstd libarchive-tools patchelf
 
       - name: Scarica e Configura Neutron Clang
         run: |
           mkdir clang
           cd clang
-          # URL ufficiale aggiornato dell'organizzazione Neutron-Toolchains
           curl -LO "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman"
           chmod +x antman
           ./antman -S
+          # Applica la patch alle librerie per rendere Clang compatibile con Ubuntu 22.04
+          ./antman --patch=glibc
 
       - name: Clona Sorgenti Kernel LineageOS 18.1 (msm8953)
         run: |
