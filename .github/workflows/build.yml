@@ -77,7 +77,13 @@ jobs:
 
           # Elimina il blocco -Werror per garantire che i warning stilistici non arrestino il build
           sed -i 's/-Werror//g' Makefile
-
+          
+          # Risolve l'incompatibilità di Python 2 su Python 3 per gcc-wrapper.py
+          if [ -f scripts/gcc-wrapper.py ]; then
+            echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
+            chmod +x scripts/gcc-wrapper.py
+          fi
+          
           # Prepara il file di configurazione
           make lineageos_mido_defconfig O=out
 
