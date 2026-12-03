@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-     - name: Installa dipendenze del compilatore
+      - name: Installa dipendenze del compilatore
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libssl-dev bc bison flex libncurses5-dev zip curl git zstd libarchive-tools
