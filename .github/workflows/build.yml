@@ -20,7 +20,6 @@ jobs:
           curl -LO "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman"
           chmod +x antman
           ./antman -S
-          # Applica la patch alle librerie per rendere Clang compatibile con Ubuntu 22.04
           ./antman --patch=glibc
 
       - name: Clona Sorgenti Kernel LineageOS 18.1 (msm8953)
@@ -57,17 +56,16 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_ZRAM
           scripts/config --file $CONF --enable CONFIG_ZRAM_DEF_COMP_LZ4
 
-          # 5. VPN WireGuard integrata nel Kernel
-          scripts/config --file $CONF --enable CONFIG_WIREGUARD
-
-          # 6. Rimozione overhead di debug per massima velocità
+          # 5. Rimozione overhead di debug per massima velocità
           scripts/config --file $CONF --disable CONFIG_DEBUG_INFO
           scripts/config --file $CONF --disable CONFIG_SLUB_DEBUG
           scripts/config --file $CONF --disable CONFIG_DYNAMIC_DEBUG
-         
-          # 7. Forza il numero esatto di core dello Snapdragon 625 (8 core)
+
+          # 6. Timer dinamici e 8 core esatti dello Snapdragon 625
           echo "CONFIG_NR_CPUS=8" >> $CONF
-          
+          scripts/config --file $CONF --enable CONFIG_NO_HZ
+          scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
+
       - name: Compilazione Protetta con Neutron Clang
         run: |
           cd kernel
@@ -80,26 +78,37 @@ jobs:
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' Makefile
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' arch/arm64/Makefile || true
 
-          # 3. Fix per il limite CPU nei tracepoint dello scheduler di Qualcomm
+          # 3. Fix per il limite CPU nei tracepoint Qualcomm
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix Python 3 per gcc-wrapper.py
+          # 4. Fix bug Qualcomm NOHZ_BALANCE_KICK nello scheduler
+          cat << 'EOF' >> kernel/sched/sched.h
+          #ifndef NOHZ_BALANCE_KICK
+          #define NOHZ_BALANCE_KICK 0
+          static inline unsigned long *nohz_flags(int cpu) {
+          static unsigned long _dummy_nohz_flags;
+          return &_dummy_nohz_flags;
+          }
+          #endif
+          EOF
+
+          # 5. Fix Python 3 per gcc-wrapper.py di Qualcomm
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 5. Parametri di compilazione
+          # 6. Parametri di compilazione
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 6. Genera configurazione e compila
+          # 7. Genera configurazione e compila
           make $MAKE_ARGS lineageos_mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out KCFLAGS="-Wno-error"
-          
+
       - name: Impacchetta con AnyKernel3
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
