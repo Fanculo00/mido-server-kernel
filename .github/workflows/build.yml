@@ -106,7 +106,14 @@ jobs:
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
           cd anykernel
           sed -i 's/device.name1=.*/device.name1=mido/g' anykernel.sh
-          cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
+
+          # Copia Image.gz-dtb se presente, altrimenti copia Image.gz
+          if [ -f ../kernel/out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
+          elif [ -f ../kernel/out/arch/arm64/boot/Image.gz ]; then
+            cp ../kernel/out/arch/arm64/boot/Image.gz .
+          fi
+
           zip -r9 Mido-Kernel-Server-Neutron.zip * -x .git README.md *placeholder
 
       - name: Carica File Finale
