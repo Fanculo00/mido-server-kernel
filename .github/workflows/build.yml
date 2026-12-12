@@ -73,31 +73,34 @@ jobs:
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' Makefile
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' arch/arm64/Makefile || true
 
-          # 3. Bypassa il blocco prepare-compiler-check nel Makefile
+          # 3. Rimuove il vecchio flag provvisorio non più supportato da Clang 24
+          sed -i 's/-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang//g' Makefile
+
+          # 4. Bypassa il blocco prepare-compiler-check nel Makefile
           sed -i 's/prepare-compiler-check: FORCE/prepare-compiler-check: FORCE\n\t@true\n#/g' Makefile || true
 
-          # 4. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
+          # 5. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 5. Controllo automatico: aggiunge lo stub mark_reserved solo se non già presente nel kernel
+          # 6. Controllo automatico: aggiunge lo stub mark_reserved solo se non già presente nel kernel
           if ! grep -q "mark_reserved" kernel/sched/sched.h; then
             sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
           fi
 
-          # 6. Fix Python 3 per gcc-wrapper.py
+          # 7. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 7. Parametri di compilazione per Neutron Clang
+          # 8. Parametri di compilazione per Neutron Clang
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 8. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 9. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
