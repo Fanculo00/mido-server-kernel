@@ -1,4 +1,4 @@
-name: Build Mido Server Kernel (Neutron Clang + Zeelog 18.1)
+name: Build Mido Server Kernel (Neutron Clang + Zeelog Source)
 
 on:
   workflow_dispatch:
@@ -22,9 +22,9 @@ jobs:
           ./antman -S
           ./antman --patch=glibc
 
-      - name: Clona Sorgente Zeelog Ufficiale (Ramo lineage-18.1 per Android 11)
+      - name: Clona il Vero Sorgente Zeelog per Redmi Note 4X (mido)
         run: |
-          git clone --depth=1 -b lineage-18.1 https://github.com/zeelog/android_kernel_xiaomi_mido.git kernel
+          git clone --depth=1 https://github.com/zeelog/android_kernel_xiaomi_mido.git kernel
 
       - name: Inietta Funzionalità Server in mido_defconfig
         run: |
@@ -36,7 +36,7 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
 
-          # 2. Dispositivi Loop per immagini disco (SENZA pre-montare /dev per non rompere Android init)
+          # 2. Dispositivi Loop per montare immagini disco Linux (Senza pre-montare /dev per non rompere Android init!)
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
           # 3. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
@@ -56,7 +56,7 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
           scripts/config --file $CONF --set-val CONFIG_NR_CPUS 8
-
+          
       - name: Compilazione con Neutron Clang
         run: |
           cd kernel
@@ -85,7 +85,7 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 6. Genera configurazione ufficiale di mido e compila Image.gz-dtb
+          # 6. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
@@ -101,7 +101,7 @@ jobs:
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
-          kernel.string=Mido Server Kernel (Zeelog 18.1 by Neutron)
+          kernel.string=Mido Server Kernel by Neutron
           do.devicecheck=1
           do.modules=0
           do.systemless=1
