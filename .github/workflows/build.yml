@@ -74,23 +74,20 @@ jobs:
           # 3. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix LineageOS: stub per mark_reserved nello scheduler fair.c
-          sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
-
-          # 5. Fix Python 3 per gcc-wrapper.py
+          # 4. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 6. Parametri di compilazione per Neutron Clang
+          # 5. Parametri di compilazione per Neutron Clang
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 6. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
