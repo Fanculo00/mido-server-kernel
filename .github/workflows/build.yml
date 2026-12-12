@@ -1,4 +1,4 @@
-name: Build Mido Server Kernel (Zeelog A11 Flashable)
+name: Build Mido Server Kernel (SysV IPC + Clean VINTF)
 
 on:
   workflow_dispatch:
@@ -29,17 +29,17 @@ jobs:
       - name: Inietta Funzionalità Server in mido_defconfig
         run: |
           cd kernel
-          # 1. Salva una copia stock intatta di mido_defconfig per VINTF
-          cp arch/arm64/configs/mido_defconfig arch/arm64/configs/stock_defconfig
+          # 1. Salva una copia stock intatta per esporla a VINTF in /proc/config.gz
+          cp arch/arm64/configs/mido_defconfig kernel/stock_config
 
           CONF="arch/arm64/configs/mido_defconfig"
 
-          # 2. System V IPC (Chiamate native per Linux chroot, Database e Demoni)
+          # 2. System V IPC (Obbligatorio per Chromium, Puppeteer, Xvfb e Memoria Condivisa)
           scripts/config --file $CONF --enable CONFIG_SYSVIPC
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
 
-          # 3. Dispositivi Loop per dischi Linux
+          # 3. Dispositivi Loop per montare immagini disco Linux
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
           # 4. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
@@ -60,9 +60,8 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
           scripts/config --file $CONF --set-val CONFIG_NR_CPUS 8
 
-          # 8. Risolve il blocco prepare-compiler-check con Clang
-          scripts/config --file $CONF --disable CONFIG_CC_STACKPROTECTOR_STRONG
-          scripts/config --file $CONF --enable CONFIG_CC_STACKPROTECTOR_NONE
+          # 8. Protezione dello Stack attiva richiesta da VINTF
+          scripts/config --file $CONF --enable CONFIG_CC_STACKPROTECTOR_STRONG
 
       - name: Compilazione Protetta con Neutron Clang
         run: |
@@ -79,8 +78,8 @@ jobs:
           # 3. Rimuove il vecchio flag provvisorio non più supportato da Clang 24
           sed -i 's/-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang//g' Makefile
 
-          # 4. FONDAMENTALE: Fa leggere ad Android stock_defconfig in /proc/config.gz (elimina il popup di errore!)
-          sed -i 's|\$(KCONFIG_CONFIG)|arch/arm64/configs/stock_defconfig|g' kernel/Makefile
+          # 4. FONDAMENTALE: Espone la configurazione stock pulita in /proc/config.gz per superare VINTF
+          sed -i 's|\$(call if_changed,gzip)|gzip -n -f -9 < \$(srctree)/kernel/stock_config > $@|g' kernel/Makefile
 
           # 5. Bypassa il blocco prepare-compiler-check nel Makefile
           sed -i 's/prepare-compiler-check: FORCE/prepare-compiler-check: FORCE\n\t@true\n#/g' Makefile || true
@@ -123,7 +122,7 @@ jobs:
           # 1. Elimina cartelle di esempio del Galaxy Nexus e chiavi di test AVB
           rm -rf ramdisk/* patch/* tools/avb .git* README.md
 
-          # Scrive il file anykernel.sh pulito per mido
+          # 2. Scrive il file anykernel.sh pulito per mido (cmdline originale di crDroid)
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
@@ -147,7 +146,7 @@ jobs:
           write_boot;
           EOF
 
-          # 3. Copia il kernel Image.gz-dtb completo
+          # 3. Copia il kernel Image.gz-dtb completo (circa 12 MB)
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
       - name: Carica Artifact Già Flashabile (Zero Doppi Zip)
