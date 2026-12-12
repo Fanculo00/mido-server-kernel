@@ -54,6 +54,10 @@ jobs:
           scripts/config --file $CONF --disable CONFIG_SLUB_DEBUG
           scripts/config --file $CONF --disable CONFIG_DYNAMIC_DEBUG
 
+          # 6. Abilita i timer dinamici a riposo (Tickless Idle - Risolve il bug NOHZ)
+          scripts/config --file $CONF --enable CONFIG_NO_HZ
+          scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
+
       - name: Compilazione con Neutron Clang
         run: |
           cd kernel
@@ -66,10 +70,10 @@ jobs:
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' Makefile
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' arch/arm64/Makefile || true
 
-          # 3. FONDAMENTALE: Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
+          # 3. Fix per il limite CPU nei tracepoint Qualcomm
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix LineageOS: stub mark_reserved per CPU simmetriche in fair.c
+          # 4. Fix LineageOS: stub per mark_reserved nello scheduler fair.c
           sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
 
           # 5. Fix Python 3 per gcc-wrapper.py
