@@ -100,16 +100,19 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione e compila esplicitamente il kernel e i device tree (dtbs)
+          # 7. Genera configurazione e compila direttamente il target Image.gz-dtb
           make $MAKE_ARGS lineageos_mido_defconfig O=out
-          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz dtbs KCFLAGS="-Wno-error"
+          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb dtbs KCFLAGS="-Wno-error" || make -j$(nproc --all) $MAKE_ARGS O=out Image.gz dtbs KCFLAGS="-Wno-error"
 
-          # 8. Fusione di sicurezza: crea Image.gz-dtb unendo il kernel ai DTB compilati di mido
-          if [ -f out/arch/arm64/boot/Image.gz ] && [ -d out/arch/arm64/boot/dts/qcom ]; then
-            cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/qcom/msm8953*.dtb > out/arch/arm64/boot/Image.gz-dtb
-            echo "Image.gz-dtb creato con successo con tutti i Device Tree di mido!"
+          # 8. Controllo intelligente: se Image.gz-dtb non è presente, cerca i DTB ovunque in dts e li fonde
+          if [ ! -f out/arch/arm64/boot/Image.gz-dtb ] && [ -f out/arch/arm64/boot/Image.gz ]; then
+            DTBS=$(find out/arch/arm64/boot/dts -name "*.dtb" 2>/dev/null)
+            if [ -n "$DTBS" ]; then
+              cat out/arch/arm64/boot/Image.gz $DTBS > out/arch/arm64/boot/Image.gz-dtb
+              echo "Image.gz-dtb creato con successo cercando i DTB compilati!"
+            fi
           fi
-
+          
       - name: Impacchetta con AnyKernel3
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
