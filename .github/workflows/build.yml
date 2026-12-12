@@ -26,102 +26,78 @@ jobs:
         run: |
           git clone --depth=1 -b lineage-18.1 https://github.com/LineageOS/android_kernel_xiaomi_msm8953.git kernel
 
-      - name: Inietta Ottimizzazioni Server, Rete e Chroot
+      - name: Inietta Funzionalità Server in mido_defconfig
         run: |
           cd kernel
-          CONF="arch/arm64/configs/lineageos_mido_defconfig"
+          CONF="arch/arm64/configs/mido_defconfig"
 
-          # 1. System V IPC & Namespaces (Chiamate native per Linux chroot, Database e Demoni)
+          # 1. System V IPC (Chiamate native per Linux chroot, Database e Demoni)
           scripts/config --file $CONF --enable CONFIG_SYSVIPC
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
-          scripts/config --file $CONF --enable CONFIG_NAMESPACES
-          scripts/config --file $CONF --enable CONFIG_UTS_NS
-          scripts/config --file $CONF --enable CONFIG_IPC_NS
-          scripts/config --file $CONF --enable CONFIG_USER_NS
-          scripts/config --file $CONF --enable CONFIG_PID_NS
-          scripts/config --file $CONF --enable CONFIG_NET_NS
-          scripts/config --file $CONF --enable CONFIG_CGROUPS
 
-          # 2. Filesystem e Dispositivi Loop (per montare le immagini .img di Linux)
+          # 2. Filesystem e Dispositivi Loop (per chroot Debian)
           scripts/config --file $CONF --enable CONFIG_DEVTMPFS
           scripts/config --file $CONF --enable CONFIG_DEVTMPFS_MOUNT
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
-          # 3. Protocollo di Rete TCP BBR di Google (Velocità massima su WAN/No-IP)
+          # 3. Protocollo di Rete TCP BBR di Google
           scripts/config --file $CONF --enable CONFIG_TCP_CONG_BBR
           scripts/config --file $CONF --enable CONFIG_DEFAULT_BBR
 
-          # 4. Compressione RAM zRAM LZ4
+          # 4. Compressione RAM zRAM con LZ4
           scripts/config --file $CONF --enable CONFIG_ZRAM
           scripts/config --file $CONF --enable CONFIG_ZRAM_DEF_COMP_LZ4
 
-          # 5. Rimozione overhead di debug per massima velocità
+          # 5. Rimozione log di debug pesanti
           scripts/config --file $CONF --disable CONFIG_DEBUG_INFO
           scripts/config --file $CONF --disable CONFIG_SLUB_DEBUG
           scripts/config --file $CONF --disable CONFIG_DYNAMIC_DEBUG
 
-          # 6. Timer dinamici e 8 core esatti dello Snapdragon 625
-          echo "CONFIG_NR_CPUS=8" >> $CONF
-          scripts/config --file $CONF --enable CONFIG_NO_HZ
-          scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
-
-          # 7. FONDAMENTALE PER MIDO: abilita la generazione del Device Tree accodato al kernel
-          scripts/config --file $CONF --enable CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE
-
-      - name: Compilazione Protetta con Neutron Clang
+      - name: Compilazione con Neutron Clang
         run: |
           cd kernel
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
 
-          # 1. Rimuove il symlink errato di 'as'
+          # 1. Rimuove il symlink errato di 'as' per non bloccare HOSTCC
           rm -f "$GITHUB_WORKSPACE/clang/bin/as"
 
           # 2. Patch upstream per l'assembler ARM64 (-EL)
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' Makefile
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' arch/arm64/Makefile || true
 
-          # 3. Fix per il limite CPU nei tracepoint Qualcomm
-          sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
-
-          # 4. Fix ufficiale LineageOS: stub mark_reserved per CPU simmetriche in fair.c
+          # 3. Fix LineageOS: no-op per mark_reserved nello scheduler fair.c
           sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
 
-          # 5. Fix Python 3 per gcc-wrapper.py di Qualcomm
+          # 4. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 6. Parametri di compilazione
+          # 5. Parametri di compilazione
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione e compila direttamente il target Image.gz-dtb
-          make $MAKE_ARGS lineageos_mido_defconfig O=out
-          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb dtbs KCFLAGS="-Wno-error" || make -j$(nproc --all) $MAKE_ARGS O=out Image.gz dtbs KCFLAGS="-Wno-error"
+          # 6. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          make $MAKE_ARGS mido_defconfig O=out
+          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
-          # 8. Controllo intelligente: se Image.gz-dtb non è presente, cerca i DTB ovunque in dts e li fonde
-          if [ ! -f out/arch/arm64/boot/Image.gz-dtb ] && [ -f out/arch/arm64/boot/Image.gz ]; then
-            DTBS=$(find out/arch/arm64/boot/dts -name "*.dtb" 2>/dev/null)
-            if [ -n "$DTBS" ]; then
-              cat out/arch/arm64/boot/Image.gz $DTBS > out/arch/arm64/boot/Image.gz-dtb
-              echo "Image.gz-dtb creato con successo cercando i DTB compilati!"
-            fi
-          fi
-          
       - name: Impacchetta con AnyKernel3
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
           cd anykernel
-          # Imposta mido e la partizione corretta di boot per Qualcomm
+          # 1. Imposta mido
           sed -i 's/device.name1=.*/device.name1=mido/g' anykernel.sh
+
+          # 2. Imposta la partizione di boot corretta per Qualcomm
+          sed -i 's|BLOCK=.*|BLOCK=/dev/block/bootdevice/by-name/boot;|g' anykernel.sh
           sed -i 's|block=.*|block=/dev/block/bootdevice/by-name/boot;|g' anykernel.sh
 
-          # Copia il kernel con il Device Tree accodato
+          # 3. Copia il vero kernel compilato con il DTB nativo di mido
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
           zip -r9 Mido-Kernel-Server-Neutron.zip * -x .git README.md *placeholder
