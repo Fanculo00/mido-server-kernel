@@ -29,6 +29,7 @@ jobs:
       - name: Inietta Funzionalità Server in mido_defconfig
         run: |
           cd kernel
+          # File di configurazione ufficiale del Redmi Note 4X
           CONF="arch/arm64/configs/mido_defconfig"
 
           # 1. System V IPC (Chiamate native per Linux chroot, Database e Demoni)
@@ -54,7 +55,7 @@ jobs:
           scripts/config --file $CONF --disable CONFIG_SLUB_DEBUG
           scripts/config --file $CONF --disable CONFIG_DYNAMIC_DEBUG
 
-          # 6. Abilita i timer dinamici a riposo (Tickless Idle - Risolve il bug NOHZ)
+          # 6. Timer dinamici a riposo (Tickless Idle - Risolve l'errore NOHZ)
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
 
@@ -70,13 +71,13 @@ jobs:
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' Makefile
           sed -i 's/--prefix=\$(GCC_TOOLCHAIN_DIR)/--prefix=\$(GCC_TOOLCHAIN_DIR)\$(notdir \$(CROSS_COMPILE))/g' arch/arm64/Makefile || true
 
-          # 3. Fix per il limite CPU nei tracepoint Qualcomm
+          # 3. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix LineageOS: stub per mark_reserved nello scheduler fair.c
+          # 4. Fix LineageOS: stub mark_reserved per CPU simmetriche in fair.c
           sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
 
-          # 5. Fix Python 3 per gcc-wrapper.py
+          # 5. Fix Python 3 per gcc-wrapper.py di Qualcomm
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
@@ -89,22 +90,46 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 7. Genera la configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
-      - name: Impacchetta con AnyKernel3
+      - name: Impacchetta con AnyKernel3 Pulito per Mido
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
           cd anykernel
-          # 1. Imposta mido
-          sed -i 's/device.name1=.*/device.name1=mido/g' anykernel.sh
 
-          # 2. Imposta la partizione di boot corretta per Qualcomm
-          sed -i 's|BLOCK=.*|BLOCK=/dev/block/bootdevice/by-name/boot;|g' anykernel.sh
-          sed -i 's|block=.*|block=/dev/block/bootdevice/by-name/boot;|g' anykernel.sh
+          # 1. Elimina tutti i file di esempio del Galaxy Nexus (tuna) che corrompevano il boot
+          rm -rf ramdisk/* patch/*
 
-          # 3. Copia il vero kernel compilato con il DTB nativo di mido
+          # 2. Crea un anykernel.sh pulito al 100% specifico per il Redmi Note 4X
+          cat << 'EOF' > anykernel.sh
+          ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
+          properties() { '
+          kernel.string=Mido Server Kernel by Neutron
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=mido
+          '; }
+
+          # Partizione di avvio corretta per Qualcomm
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          dump_boot;
+
+          # Sostituisce solo il kernel, lasciando il ramdisk di crDroid puro e non corrotto!
+          write_boot;
+          EOF
+
+          # 3. Copia il kernel con il Device Tree ufficiale mido
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
           zip -r9 Mido-Kernel-Server-Neutron.zip * -x .git README.md *placeholder
