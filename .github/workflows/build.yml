@@ -87,22 +87,27 @@ jobs:
             sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
           fi
 
-          # 7. Fix Python 3 per gcc-wrapper.py
+          # 7. Fix Clang 24: corregge i prototipi nel driver Wi-Fi Prima e disarma -Werror interno
+          sed -i 's/static int hdd_open_cesium_nl_sock()/static int hdd_open_cesium_nl_sock(void)/g' drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c || true
+          sed -i 's/static void hdd_close_cesium_nl_sock()/static void hdd_close_cesium_nl_sock(void)/g' drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c || true
+          find drivers/staging/prima/ -type f -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
+
+          # 8. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 8. Parametri di compilazione per Neutron Clang
+          # 9. Parametri di compilazione per Neutron Clang
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 9. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 10. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
-          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
+          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error -Wno-strict-prototypes"
 
       - name: Prepara Pacchetto AnyKernel3 Diretto
         run: |
