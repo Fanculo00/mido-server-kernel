@@ -29,35 +29,38 @@ jobs:
       - name: Inietta Funzionalità Server in mido_defconfig
         run: |
           cd kernel
+          # 1. Salva una copia stock intatta di mido_defconfig per VINTF
+          cp arch/arm64/configs/mido_defconfig arch/arm64/configs/stock_defconfig
+
           CONF="arch/arm64/configs/mido_defconfig"
 
-          # 1. System V IPC (Chiamate native per Linux chroot, Database e Demoni)
+          # 2. System V IPC (Chiamate native per Linux chroot, Database e Demoni)
           scripts/config --file $CONF --enable CONFIG_SYSVIPC
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
 
-          # 2. Dispositivi Loop (per chroot Debian, senza pre-montare /dev per non rompere init)
+          # 3. Dispositivi Loop per dischi Linux
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
-          # 3. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
+          # 4. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
           scripts/config --file $CONF --enable CONFIG_TCP_CONG_BBR
           scripts/config --file $CONF --enable CONFIG_DEFAULT_BBR
 
-          # 4. Compressione RAM zRAM con LZ4
+          # 5. Compressione RAM zRAM con LZ4
           scripts/config --file $CONF --enable CONFIG_ZRAM
           scripts/config --file $CONF --enable CONFIG_ZRAM_DEF_COMP_LZ4
 
-          # 5. Rimozione log di debug pesanti
+          # 6. Rimozione log di debug pesanti
           scripts/config --file $CONF --disable CONFIG_DEBUG_INFO
           scripts/config --file $CONF --disable CONFIG_SLUB_DEBUG
           scripts/config --file $CONF --disable CONFIG_DYNAMIC_DEBUG
 
-          # 6. Timer dinamici a riposo e 8 core hardware
+          # 7. Timer dinamici a riposo e 8 core hardware
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
           scripts/config --file $CONF --set-val CONFIG_NR_CPUS 8
 
-          # 7. Risolve il blocco prepare-compiler-check con Clang
+          # 8. Risolve il blocco prepare-compiler-check con Clang
           scripts/config --file $CONF --disable CONFIG_CC_STACKPROTECTOR_STRONG
           scripts/config --file $CONF --enable CONFIG_CC_STACKPROTECTOR_NONE
 
@@ -76,36 +79,39 @@ jobs:
           # 3. Rimuove il vecchio flag provvisorio non più supportato da Clang 24
           sed -i 's/-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang//g' Makefile
 
-          # 4. Bypassa il blocco prepare-compiler-check nel Makefile
+          # 4. FONDAMENTALE: Fa leggere ad Android stock_defconfig in /proc/config.gz (elimina il popup di errore!)
+          sed -i 's|\$(KCONFIG_CONFIG)|arch/arm64/configs/stock_defconfig|g' kernel/Makefile
+
+          # 5. Bypassa il blocco prepare-compiler-check nel Makefile
           sed -i 's/prepare-compiler-check: FORCE/prepare-compiler-check: FORCE\n\t@true\n#/g' Makefile || true
 
-          # 5. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
+          # 6. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 6. Controllo automatico: aggiunge lo stub mark_reserved solo se non già presente nel kernel
+          # 7. Controllo automatico: aggiunge lo stub mark_reserved solo se non già presente nel kernel
           if ! grep -q "mark_reserved" kernel/sched/sched.h; then
             sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
           fi
 
-          # 7. Fix Clang 24: corregge i prototipi nel driver Wi-Fi Prima e disarma -Werror interno
+          # 8. Fix Clang 24: corregge i prototipi nel driver Wi-Fi Prima e disarma -Werror interno
           sed -i 's/static int hdd_open_cesium_nl_sock()/static int hdd_open_cesium_nl_sock(void)/g' drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c || true
           sed -i 's/static void hdd_close_cesium_nl_sock()/static void hdd_close_cesium_nl_sock(void)/g' drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c || true
           find drivers/staging/prima/ -type f -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
 
-          # 8. Fix Python 3 per gcc-wrapper.py
+          # 9. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 9. Parametri di compilazione per Neutron Clang
+          # 10. Parametri di compilazione per Neutron Clang
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 10. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 11. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error -Wno-strict-prototypes"
 
@@ -117,7 +123,7 @@ jobs:
           # 1. Elimina cartelle di esempio del Galaxy Nexus e chiavi di test AVB
           rm -rf ramdisk/* patch/* tools/avb .git* README.md
 
-          # 2. Scrive il file anykernel.sh con SELinux Permissive e allineamento impronta vendor
+          # 2. Scrive il file anykernel.sh pulito con SELinux Permissive
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
@@ -140,25 +146,13 @@ jobs:
 
           dump_boot;
 
-          # 1. Imposta SELinux su Permissive nella riga di comando per evitare blocchi
+          # Imposta SELinux su Permissive nella riga di comando per evitare blocchi
           patch_cmdline "androidboot.selinux" "androidboot.selinux=permissive";
-
-          # 2. Allinea il fingerprint di vendor a quello di system (elimina l'avviso di errore all'avvio)
-          mount /vendor 2>/dev/null;
-          mount /system 2>/dev/null;
-          mount /system_root 2>/dev/null;
-          SYS_FP=$(grep -m1 "^ro.build.fingerprint=" /system/build.prop /system/system/build.prop /system_root/system/build.prop 2>/dev/null | head -n1 | cut -d= -f2);
-          if [ -n "$SYS_FP" ] && [ -f /vendor/build.prop ]; then
-            patch_prop /vendor/build.prop "ro.vendor.build.fingerprint" "$SYS_FP";
-          fi;
-          umount /vendor 2>/dev/null;
-          umount /system 2>/dev/null;
-          umount /system_root 2>/dev/null;
 
           write_boot;
           EOF
 
-          # 3. Copia il kernel Image.gz-dtb completo (circa 12 MB)
+          # 3. Copia il kernel Image.gz-dtb completo
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
       - name: Carica Artifact Già Flashabile (Zero Doppi Zip)
