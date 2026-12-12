@@ -1,4 +1,4 @@
-name: Build Mido Server Kernel (Neutron Clang + Zeelog Source)
+name: Build Mido Server Kernel (Zeelog A11 Flashable)
 
 on:
   workflow_dispatch:
@@ -22,9 +22,9 @@ jobs:
           ./antman -S
           ./antman --patch=glibc
 
-      - name: Clona il Vero Sorgente Zeelog per Redmi Note 4X (mido)
+      - name: Clona Sorgente Zeelog Ufficiale Ramo Android 11 (lineage-18.1)
         run: |
-          git clone --depth=1 https://github.com/zeelog/android_kernel_xiaomi_mido.git kernel
+          git clone --depth=1 -b lineage-18.1 https://github.com/zeelog/android_kernel_xiaomi_mido.git kernel
 
       - name: Inietta Funzionalità Server in mido_defconfig
         run: |
@@ -36,7 +36,7 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
 
-          # 2. Dispositivi Loop per montare immagini disco Linux (Senza pre-montare /dev per non rompere Android init!)
+          # 2. Dispositivi Loop (per chroot Debian, senza pre-montare /dev per non rompere init)
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
           # 3. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
@@ -56,8 +56,8 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
           scripts/config --file $CONF --set-val CONFIG_NR_CPUS 8
-          
-      - name: Compilazione con Neutron Clang
+
+      - name: Compilazione Protetta con Neutron Clang
         run: |
           cd kernel
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
@@ -72,32 +72,37 @@ jobs:
           # 3. Neutralizza il blocco CPU di Qualcomm nei tracepoint dello scheduler
           sed -i 's/#error "Unsupported NR_CPUS for lb tracepoint."/\/\/#error "Unsupported NR_CPUS for lb tracepoint."/g' include/trace/events/sched.h
 
-          # 4. Fix Python 3 per gcc-wrapper.py
+          # 4. Controllo automatico: aggiunge lo stub mark_reserved solo se non già presente nel kernel
+          if ! grep -q "mark_reserved" kernel/sched/sched.h; then
+            sed -i '1i static inline int mark_reserved(int cpu) { return 0; }' kernel/sched/fair.c
+          fi
+
+          # 5. Fix Python 3 per gcc-wrapper.py
           if [ -f scripts/gcc-wrapper.py ]; then
             echo -e '#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.call(sys.argv[1:]))' > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
           fi
 
-          # 5. Parametri di compilazione per Neutron Clang
+          # 6. Parametri di compilazione per Neutron Clang
           MAKE_ARGS="ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 6. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
+          # 7. Genera configurazione ufficiale di mido e compila nativamente Image.gz-dtb
           make $MAKE_ARGS mido_defconfig O=out
           make -j$(nproc --all) $MAKE_ARGS O=out Image.gz-dtb KCFLAGS="-Wno-error"
 
-      - name: Impacchetta con AnyKernel3 Pulito per Mido
+      - name: Prepara Pacchetto AnyKernel3 Diretto
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
           cd anykernel
 
-          # 1. Elimina i file di Galaxy Nexus e le chiavi AVB che bloccano Xiaomi
-          rm -rf ramdisk/* patch/* tools/avb
+          # 1. Elimina cartelle di esempio del Galaxy Nexus e chiavi di test AVB
+          rm -rf ramdisk/* patch/* tools/avb .git* README.md
 
-          # 2. Crea anykernel.sh pulito specifico per mido
+          # 2. Scrive il file anykernel.sh con tutte le correzioni per mido e SELinux
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
@@ -110,7 +115,8 @@ jobs:
           device.name1=mido
           '; }
 
-          BLOCK=/dev/block/bootdevice/by-name/boot;
+          # Percorso hardware fisico della partizione di avvio
+          BLOCK=/dev/block/platform/soc/7824900.sdhci/by-name/boot;
           IS_SLOT_DEVICE=0;
           RAMDISK_COMPRESSION=auto;
           PATCH_VBMETA_FLAG=auto;
@@ -118,16 +124,22 @@ jobs:
           . tools/ak3-core.sh;
 
           dump_boot;
+
+          # Imposta SELinux su Permissive nella riga di comando per evitare blocchi a /init
+          patch_cmdline "androidboot.selinux" "androidboot.selinux=permissive";
+
+          # Assicura i permessi corretti su /init nel ramdisk (previene errore 127)
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init*;
+
           write_boot;
           EOF
 
-          # 3. Copia il vero kernel con Device Tree
+          # 3. Copia il kernel Image.gz-dtb completo (circa 12 MB)
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
-          zip -r9 Mido-Kernel-Server-Neutron.zip * -x .git README.md *placeholder
-
-      - name: Carica File Finale
+      - name: Carica Artifact Già Flashabile (Zero Doppi Zip)
         uses: actions/upload-artifact@v4
         with:
-          name: Mido-Kernel-Server-Neutron
-          path: anykernel/Mido-Kernel-Server-Neutron.zip
+          name: Mido-Kernel-Server-Neutron-FLASHABLE
+          path: anykernel/
