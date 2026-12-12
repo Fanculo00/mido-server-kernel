@@ -123,7 +123,7 @@ jobs:
           # 1. Elimina cartelle di esempio del Galaxy Nexus e chiavi di test AVB
           rm -rf ramdisk/* patch/* tools/avb .git* README.md
 
-          # 2. Scrive il file anykernel.sh pulito con SELinux Permissive
+          # Scrive il file anykernel.sh pulito per mido
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
@@ -136,7 +136,6 @@ jobs:
           device.name1=mido
           '; }
 
-          # Percorso hardware fisico della partizione di avvio
           BLOCK=/dev/block/platform/soc/7824900.sdhci/by-name/boot;
           IS_SLOT_DEVICE=0;
           RAMDISK_COMPRESSION=auto;
@@ -145,10 +144,6 @@ jobs:
           . tools/ak3-core.sh;
 
           dump_boot;
-
-          # Imposta SELinux su Permissive nella riga di comando per evitare blocchi
-          patch_cmdline "androidboot.selinux" "androidboot.selinux=permissive";
-
           write_boot;
           EOF
 
