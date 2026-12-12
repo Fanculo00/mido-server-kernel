@@ -66,6 +66,9 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
 
+          # 7. FONDAMENTALE PER MIDO: abilita la generazione del Device Tree accodato al kernel
+          scripts/config --file $CONF --enable CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE
+
       - name: Compilazione Protetta con Neutron Clang
         run: |
           cd kernel
@@ -97,22 +100,26 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # 7. Genera configurazione e compila
+          # 7. Genera configurazione e compila esplicitamente il kernel e i device tree (dtbs)
           make $MAKE_ARGS lineageos_mido_defconfig O=out
-          make -j$(nproc --all) $MAKE_ARGS O=out KCFLAGS="-Wno-error"
-          
+          make -j$(nproc --all) $MAKE_ARGS O=out Image.gz dtbs KCFLAGS="-Wno-error"
+
+          # 8. Fusione di sicurezza: crea Image.gz-dtb unendo il kernel ai DTB compilati di mido
+          if [ -f out/arch/arm64/boot/Image.gz ] && [ -d out/arch/arm64/boot/dts/qcom ]; then
+            cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/qcom/msm8953*.dtb > out/arch/arm64/boot/Image.gz-dtb
+            echo "Image.gz-dtb creato con successo con tutti i Device Tree di mido!"
+          fi
+
       - name: Impacchetta con AnyKernel3
         run: |
           git clone https://github.com/osm0sis/AnyKernel3.git anykernel
           cd anykernel
+          # Imposta mido e la partizione corretta di boot per Qualcomm
           sed -i 's/device.name1=.*/device.name1=mido/g' anykernel.sh
+          sed -i 's|block=.*|block=/dev/block/bootdevice/by-name/boot;|g' anykernel.sh
 
-          # Copia Image.gz-dtb se presente, altrimenti copia Image.gz
-          if [ -f ../kernel/out/arch/arm64/boot/Image.gz-dtb ]; then
-            cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
-          elif [ -f ../kernel/out/arch/arm64/boot/Image.gz ]; then
-            cp ../kernel/out/arch/arm64/boot/Image.gz .
-          fi
+          # Copia il kernel con il Device Tree accodato
+          cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
           zip -r9 Mido-Kernel-Server-Neutron.zip * -x .git README.md *placeholder
 
