@@ -36,9 +36,7 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_SYSVIPC_SYSCTL
           scripts/config --file $CONF --enable CONFIG_POSIX_MQUEUE
 
-          # 2. Filesystem e Dispositivi Loop (per chroot Debian)
-          scripts/config --file $CONF --enable CONFIG_DEVTMPFS
-          scripts/config --file $CONF --enable CONFIG_DEVTMPFS_MOUNT
+          # 2. Dispositivi Loop per montare immagini disco Linux (Senza pre-montare /dev per non rompere Android init!)
           scripts/config --file $CONF --enable CONFIG_BLK_DEV_LOOP
 
           # 3. Protocollo di Rete TCP BBR di Google (Massima velocità WAN / No-IP)
@@ -58,7 +56,7 @@ jobs:
           scripts/config --file $CONF --enable CONFIG_NO_HZ
           scripts/config --file $CONF --enable CONFIG_NO_HZ_IDLE
           scripts/config --file $CONF --set-val CONFIG_NR_CPUS 8
-
+          
       - name: Compilazione con Neutron Clang
         run: |
           cd kernel
