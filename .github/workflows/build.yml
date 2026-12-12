@@ -117,7 +117,7 @@ jobs:
           # 1. Elimina cartelle di esempio del Galaxy Nexus e chiavi di test AVB
           rm -rf ramdisk/* patch/* tools/avb .git* README.md
 
-          # 2. Scrive il file anykernel.sh con tutte le correzioni per mido e SELinux
+          # 2. Scrive il file anykernel.sh con SELinux Permissive e allineamento impronta vendor
           cat << 'EOF' > anykernel.sh
           ### AnyKernel3 per Xiaomi Redmi Note 4X (mido)
           properties() { '
@@ -140,17 +140,25 @@ jobs:
 
           dump_boot;
 
-          # Imposta SELinux su Permissive nella riga di comando per evitare blocchi a /init
+          # 1. Imposta SELinux su Permissive nella riga di comando per evitare blocchi
           patch_cmdline "androidboot.selinux" "androidboot.selinux=permissive";
 
-          # Assicura i permessi corretti su /init nel ramdisk (previene errore 127)
-          set_perm_recursive 0 0 755 644 $RAMDISK/*;
-          set_perm_recursive 0 0 750 750 $RAMDISK/init*;
+          # 2. Allinea il fingerprint di vendor a quello di system (elimina l'avviso di errore all'avvio)
+          mount /vendor 2>/dev/null;
+          mount /system 2>/dev/null;
+          mount /system_root 2>/dev/null;
+          SYS_FP=$(grep -m1 "^ro.build.fingerprint=" /system/build.prop /system/system/build.prop /system_root/system/build.prop 2>/dev/null | head -n1 | cut -d= -f2);
+          if [ -n "$SYS_FP" ] && [ -f /vendor/build.prop ]; then
+            patch_prop /vendor/build.prop "ro.vendor.build.fingerprint" "$SYS_FP";
+          fi;
+          umount /vendor 2>/dev/null;
+          umount /system 2>/dev/null;
+          umount /system_root 2>/dev/null;
 
           write_boot;
           EOF
 
-          # 3. Copia il kernel Image.gz-dtb completo
+          # 3. Copia il kernel Image.gz-dtb completo (circa 12 MB)
           cp ../kernel/out/arch/arm64/boot/Image.gz-dtb .
 
       - name: Carica Artifact Già Flashabile (Zero Doppi Zip)
